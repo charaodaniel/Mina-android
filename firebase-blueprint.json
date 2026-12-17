@@ -1,0 +1,101 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Stores Mina companion personality, wardrobe, AI model preferences, and user profile metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated user UID." },
+        "userNickname": { "type": "string", "description": "How Mina refers to the user." },
+        "partnerSince": { "type": "string", "description": "Date string when user started chatting with Mina." },
+        "likes": { "type": "array", "description": "Bounded list of user interests/tags." },
+        "affection": { "type": "integer", "description": "Carinho slider (0-100)." },
+        "playfulness": { "type": "integer", "description": "Brincadeira slider (0-100)." },
+        "shyness": { "type": "integer", "description": "Timidez slider (0-100)." },
+        "initiative": { "type": "integer", "description": "Iniciativa slider (0-100)." },
+        "conversationStyle": { "type": "string", "enum": ["Fofa", "Direta", "Provocante"] },
+        "moreAffectionate": { "type": "boolean" },
+        "tellJokes": { "type": "boolean" },
+        "selectedOutfitId": { "type": "string" },
+        "selectedOccasion": { "type": "string", "enum": ["Dia a Dia", "Trabalho", "Noite", "Dormir"] },
+        "selectedExpression": { "type": "string", "enum": ["Sorriso", "Carinhosa", "Surpresa", "Sonolenta"] },
+        "selectedModel": { "type": "string", "enum": ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash"] },
+        "economicMode": { "type": "boolean" },
+        "themeMode": { "type": "string", "enum": ["Automático", "Escuro", "Claro"] },
+        "voiceEnabled": { "type": "boolean" },
+        "language": { "type": "string" },
+        "notificationsEnabled": { "type": "boolean" },
+        "animationsEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "userNickname",
+        "partnerSince",
+        "likes",
+        "affection",
+        "playfulness",
+        "shyness",
+        "initiative",
+        "conversationStyle",
+        "moreAffectionate",
+        "tellJokes",
+        "selectedOutfitId",
+        "selectedOccasion",
+        "selectedExpression",
+        "selectedModel",
+        "economicMode",
+        "themeMode",
+        "voiceEnabled",
+        "language",
+        "notificationsEnabled",
+        "animationsEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A single message in the conversation between the user and Mina.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sender": { "type": "string", "enum": ["user", "mina"] },
+        "text": { "type": "string" },
+        "timeLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "sender", "text", "timeLabel", "createdAt", "updatedAt"]
+    },
+    "MemoryMoment": {
+      "title": "MemoryMoment",
+      "description": "A memorable moment saved by or with Mina.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "dateLabel": { "type": "string" },
+        "iconType": { "type": "string", "enum": ["heart", "star", "sparkle"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "dateLabel", "iconType", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User companion settings, personality, wardrobe, and AI model preferences."
+    },
+    "/users/{userId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "User's private chat history with Mina."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/MemoryMoment" },
+      "description": "User's saved special moments with Mina."
+    }
+  }
+}

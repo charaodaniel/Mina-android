@@ -1,6 +1,6 @@
 {
   "name": "Mina",
-  "description": "Native Android virtual character assistant with multi-provider AI, model manager, memory, and self-modification tools.",
+  "description": "Sua companheira virtual com IA, conversas por texto e voz, memórias afetivas, personalização de aparência e quarto virtual.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

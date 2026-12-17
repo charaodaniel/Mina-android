@@ -1,0 +1,167 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+        data.userNickname is string && data.userNickname.size() >= 1 && data.userNickname.size() <= 40 &&
+        data.partnerSince is string && data.partnerSince.size() >= 1 && data.partnerSince.size() <= 20 &&
+        data.likes is list && data.likes.size() <= 20 && (data.likes.size() == 0 || data.likes[0] is string) &&
+        data.affection is int && data.affection >= 0 && data.affection <= 100 &&
+        data.playfulness is int && data.playfulness >= 0 && data.playfulness <= 100 &&
+        data.shyness is int && data.shyness >= 0 && data.shyness <= 100 &&
+        data.initiative is int && data.initiative >= 0 && data.initiative <= 100 &&
+        data.conversationStyle in ['Fofa', 'Direta', 'Provocante'] &&
+        data.moreAffectionate is bool &&
+        data.tellJokes is bool &&
+        data.selectedOutfitId is string && data.selectedOutfitId.size() >= 1 && data.selectedOutfitId.size() <= 40 &&
+        data.selectedOccasion in ['Dia a Dia', 'Trabalho', 'Noite', 'Dormir'] &&
+        data.selectedExpression in ['Sorriso', 'Carinhosa', 'Surpresa', 'Sonolenta'] &&
+        data.selectedModel in ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'] &&
+        data.economicMode is bool &&
+        data.themeMode in ['Automático', 'Escuro', 'Claro'] &&
+        data.voiceEnabled is bool &&
+        data.language is string && data.language.size() >= 1 && data.language.size() <= 30 &&
+        data.notificationsEnabled is bool &&
+        data.animationsEnabled is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidChatMessage(data, userId) {
+      return data.userId == userId &&
+        data.sender in ['user', 'mina'] &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 4000 &&
+        data.timeLabel is string && data.timeLabel.size() >= 1 && data.timeLabel.size() <= 20 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMemoryMoment(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.dateLabel is string && data.dateLabel.size() >= 1 && data.dateLabel.size() <= 20 &&
+        data.iconType in ['heart', 'star', 'sparkle'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll([
+          'userId', 'userNickname', 'partnerSince', 'likes',
+          'affection', 'playfulness', 'shyness', 'initiative',
+          'conversationStyle', 'moreAffectionate', 'tellJokes',
+          'selectedOutfitId', 'selectedOccasion', 'selectedExpression',
+          'selectedModel', 'economicMode', 'themeMode',
+          'voiceEnabled', 'language', 'notificationsEnabled', 'animationsEnabled',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'userNickname', 'partnerSince', 'likes',
+          'affection', 'playfulness', 'shyness', 'initiative',
+          'conversationStyle', 'moreAffectionate', 'tellJokes',
+          'selectedOutfitId', 'selectedOccasion', 'selectedExpression',
+          'selectedModel', 'economicMode', 'themeMode',
+          'voiceEnabled', 'language', 'notificationsEnabled', 'animationsEnabled',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'userNickname', 'likes', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'affection', 'playfulness', 'shyness', 'initiative',
+            'conversationStyle', 'moreAffectionate', 'tellJokes', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'selectedOutfitId', 'selectedOccasion', 'selectedExpression', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'selectedModel', 'economicMode', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'themeMode', 'voiceEnabled', 'language',
+            'notificationsEnabled', 'animationsEnabled', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /messages/{messageId} {
+        allow get: if isOwner(userId) && isValidId(messageId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(messageId) &&
+          incoming().keys().hasAll(['userId', 'sender', 'text', 'timeLabel', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'sender', 'text', 'timeLabel', 'createdAt', 'updatedAt']) &&
+          isValidChatMessage(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(messageId) &&
+          isValidChatMessage(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+
+      match /memories/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(memoryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(memoryId) &&
+          incoming().keys().hasAll(['userId', 'title', 'dateLabel', 'iconType', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'dateLabel', 'iconType', 'createdAt', 'updatedAt']) &&
+          isValidMemoryMoment(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(memoryId) &&
+          isValidMemoryMoment(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'iconType', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(memoryId);
+      }
+    }
+  }
+}

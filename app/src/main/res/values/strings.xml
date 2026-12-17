@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">Mina</string>
+    <string name="subtitle_companion">Sua companheira virtual</string>
+    <string name="nav_home">Início</string>
+    <string name="nav_chat">Conversas</string>
+    <string name="nav_memories">Memórias</string>
+    <string name="nav_settings">Config.</string>
+    <string name="sign_in_google">Entrar com Google</string>
 </resources>
