@@ -70,6 +70,7 @@ fun CharacterScreen(
     customOutfitPath: String?,
     onApplyAppearance: (outfitId: String, occasion: String, expression: String) -> Unit,
     onOpenWardrobe: () -> Unit,
+    onMinaAutonomousChoose: () -> Unit = {},
     onBack: () -> Unit
 ) {
     var selectedOutfitId by remember(profile.selectedOutfitId) { mutableStateOf(profile.selectedOutfitId) }
@@ -336,11 +337,32 @@ fun CharacterScreen(
                 }
             }
 
+            // Mina autonomous choice button
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(MinaVioletPrimary.copy(alpha = 0.22f))
+                    .border(1.dp, MinaSakuraPink.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
+                    .testTag("character_mina_choose_button")
+                    .clickable { onMinaAutonomousChoose() },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Mina, escolha você mesma ♡",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MinaSakuraPink
+                )
+            }
+
             // Bottom primary CTA: "Aplicar Mudanças ✓"
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
                     .height(52.dp)
                     .shadow(8.dp, RoundedCornerShape(26.dp), spotColor = MinaSakuraPink)
                     .clip(RoundedCornerShape(26.dp))

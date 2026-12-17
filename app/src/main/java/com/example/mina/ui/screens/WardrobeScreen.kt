@@ -74,6 +74,7 @@ fun WardrobeScreen(
     customOutfitPath: String?,
     onSelectOutfit: (OutfitItem) -> Unit,
     onUploadCustomOutfit: (Uri) -> Unit,
+    onMinaAutonomousChoose: () -> Unit = {},
     onBack: () -> Unit
 ) {
     var selectedCategory by remember { mutableStateOf("Todas") }
@@ -305,6 +306,27 @@ fun WardrobeScreen(
                             )
                         }
                     }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(MinaVioletPrimary.copy(alpha = 0.25f))
+                            .border(1.dp, MinaSakuraPink.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
+                            .testTag("wardrobe_mina_choose_button")
+                            .clickable { onMinaAutonomousChoose() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Mina, escolha você mesma ♡",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MinaSakuraPink
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     Box(
                         modifier = Modifier

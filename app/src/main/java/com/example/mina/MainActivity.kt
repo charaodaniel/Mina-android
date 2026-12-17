@@ -347,11 +347,13 @@ private fun MinaAppContent(
                                     onOpenMemories = { navController.navigate(MemoriesRoute) },
                                     onOpenAiModels = { navController.navigate(AiModelsRoute) },
                                     onOpenSettings = { navController.navigate(SettingsRoute) },
-                                    onOpenRoom = { navController.navigate(VirtualRoomRoute) }
+                                    onOpenRoom = { navController.navigate(VirtualRoomRoute) },
+                                    onMinaAutonomousChoose = { viewModel.minaAutonomousChooseAppearance() }
                                 )
                             }
 
                             composable<ChatRoute> {
+                                val chatContext = LocalContext.current
                                 ChatScreen(
                                     profile = activeProfile,
                                     customOutfitPath = customOutfitPath,
@@ -359,7 +361,12 @@ private fun MinaAppContent(
                                     chatImagePaths = chatImagePaths,
                                     streamState = chatStreamState,
                                     onSendMessage = { text, bmp, path ->
-                                        viewModel.sendMessage(text, bmp, path)
+                                        viewModel.sendMessage(
+                                            rawText = text,
+                                            attachedImage = bmp,
+                                            attachedImagePath = path,
+                                            context = chatContext
+                                        )
                                     },
                                     onOpenVoiceChat = { navController.navigate(VoiceChatRoute) },
                                     onOpenRoom = { navController.navigate(VirtualRoomRoute) },
@@ -370,12 +377,18 @@ private fun MinaAppContent(
                             }
 
                             composable<VoiceChatRoute> {
+                                val voiceContext = LocalContext.current
                                 VoiceChatScreen(
                                     profile = activeProfile,
                                     customOutfitPath = customOutfitPath,
                                     streamState = chatStreamState,
-                                    onSendVoiceMessage = { spoken, onReply ->
-                                        viewModel.sendMessage(spoken, null, null, onReply)
+                                    onSendVoiceMessage = { spoken, bmp, onReply ->
+                                        viewModel.sendMessage(
+                                            rawText = spoken,
+                                            attachedImage = bmp,
+                                            context = voiceContext,
+                                            onAiReplyComplete = onReply
+                                        )
                                     },
                                     onHangUp = { navController.popBackStack() }
                                 )
@@ -389,6 +402,7 @@ private fun MinaAppContent(
                                         viewModel.saveAppearance(outfitId, occasion, expression)
                                     },
                                     onOpenWardrobe = { navController.navigate(WardrobeRoute) },
+                                    onMinaAutonomousChoose = { viewModel.minaAutonomousChooseAppearance() },
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -408,6 +422,7 @@ private fun MinaAppContent(
                                     onUploadCustomOutfit = { uri ->
                                         viewModel.uploadCustomOutfit(context, uri)
                                     },
+                                    onMinaAutonomousChoose = { viewModel.minaAutonomousChooseAppearance() },
                                     onBack = { navController.popBackStack() }
                                 )
                             }

@@ -13,6 +13,7 @@ import com.example.mina.data.ImageStorageHelper
 import com.example.mina.data.LocalMinaStore
 import com.example.mina.data.MemoryMoment
 import com.example.mina.data.MinaAiService
+import com.example.mina.data.MinaOfflineAssistantEngine
 import com.example.mina.data.MinaRepository
 import com.example.mina.data.UserProfile
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -188,6 +189,7 @@ class MinaViewModel(
         rawText: String,
         attachedImage: Bitmap? = null,
         attachedImagePath: String? = null,
+        context: Context? = null,
         onAiReplyComplete: ((String) -> Unit)? = null
     ) {
         val cleanText = rawText.trim().ifBlank {
@@ -221,6 +223,39 @@ class MinaViewModel(
                 }
             }
 
+            // Check if Offline Mode or direct Device Command
+            val isOfflineModel = profile.selectedModel == "mina-offline-compact"
+            val isDeviceCommand = MinaOfflineAssistantEngine.isDeviceOrOfflineCommand(cleanText)
+
+            if (context != null && (isOfflineModel || isDeviceCommand)) {
+                val offlineResult = MinaOfflineAssistantEngine.execute(
+                    context = context,
+                    rawInput = cleanText,
+                    profile = profile,
+                    hasAttachedImage = (attachedImage != null)
+                )
+
+                // If explicit offline model, OR if an actual device action was triggered (volume/app/weather/search/outfit):
+                if (isOfflineModel || (offlineResult.executedAction != null && offlineResult.executedAction != "OFFLINE_COMPANION_CHAT")) {
+                    if (offlineResult.executedAction?.startsWith("CHOOSE_OUTFIT:") == true) {
+                        val parts = offlineResult.executedAction.split(":")
+                        if (parts.size >= 4) {
+                            saveAppearance(parts[1], parts[2], parts[3])
+                        }
+                    }
+
+                    val reply = offlineResult.replyText
+                    if (currentUserId == null) {
+                        localStore.addMessage("mina", reply)
+                    } else {
+                        repository.addMessage(currentUserId, "mina", reply)
+                    }
+                    _chatStreamState.value = ChatStreamState(isTyping = false, streamingText = "", errorMessage = null)
+                    onAiReplyComplete?.invoke(reply)
+                    return@launch
+                }
+            }
+
             try {
                 val fullReply = aiService.streamReply(
                     userMessage = cleanText,
@@ -245,20 +280,36 @@ class MinaViewModel(
                 }
                 _chatStreamState.value = ChatStreamState(isTyping = false, streamingText = "", errorMessage = null)
                 onAiReplyComplete?.invoke(fullReply)
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "AI chat timed out", e)
-                _chatStreamState.value = ChatStreamState(
-                    isTyping = false,
-                    errorMessage = "A resposta demorou muito. Verifique sua conexão e tente novamente."
-                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "AI chat failed", e)
-                _chatStreamState.value = ChatStreamState(
-                    isTyping = false,
-                    errorMessage = e.localizedMessage ?: "Não foi possível obter resposta da Mina."
-                )
+                Log.w(TAG, "Cloud AI chat exception; checking offline fallback", e)
+                if (context != null) {
+                    // Fallback to offline engine
+                    val fallbackResult = MinaOfflineAssistantEngine.execute(
+                        context = context,
+                        rawInput = cleanText,
+                        profile = profile,
+                        hasAttachedImage = (attachedImage != null)
+                    )
+                    val offlineNotice = if (fallbackResult.executedAction == "OFFLINE_COMPANION_CHAT") {
+                        "${fallbackResult.replyText}\n\n(🌸 Nota: Respondido pelo motor offline integrado)"
+                    } else {
+                        fallbackResult.replyText
+                    }
+                    if (currentUserId == null) {
+                        localStore.addMessage("mina", offlineNotice)
+                    } else {
+                        repository.addMessage(currentUserId, "mina", offlineNotice)
+                    }
+                    _chatStreamState.value = ChatStreamState(isTyping = false, streamingText = "", errorMessage = null)
+                    onAiReplyComplete?.invoke(offlineNotice)
+                } else {
+                    _chatStreamState.value = ChatStreamState(
+                        isTyping = false,
+                        errorMessage = e.localizedMessage ?: "Não foi possível obter resposta da Mina."
+                    )
+                }
             }
         }
     }
@@ -474,6 +525,23 @@ class MinaViewModel(
                 .onSuccess { _statusBanner.value = "Visual da Mina aplicado ♡" }
                 .onFailure { _statusBanner.value = it.localizedMessage ?: "Erro ao aplicar aparência." }
         }
+    }
+
+    fun minaAutonomousChooseAppearance(
+        onComplete: ((outfitName: String, occasionName: String, speech: String) -> Unit)? = null
+    ): Triple<String, String, String> {
+        val profile = (profileState.value as? UiState.Success)?.data
+            ?: UserProfile(userId = currentUserId ?: "local")
+        val availableOutfits = com.example.mina.data.MinaCatalog.outfits
+        val chosenOutfit = availableOutfits.filter { it.id != profile.selectedOutfitId }.randomOrNull() ?: availableOutfits.first()
+        val chosenOccasion = chosenOutfit.occasion.ifBlank { com.example.mina.data.MinaCatalog.occasions.random() }
+        val chosenExpr = listOf("Carinhosa", "Sorriso", "Surpresa").random()
+
+        saveAppearance(chosenOutfit.id, chosenOccasion, chosenExpr)
+        val speech = "Escolhi o visual ${chosenOutfit.name} e o cenário $chosenOccasion para ficarmos no clima ideal, meu amor! O que achou de me ver assim? Gostou? 😏🌸"
+        _statusBanner.value = "Mina escolheu: ${chosenOutfit.name} ($chosenOccasion) ♡"
+        onComplete?.invoke(chosenOutfit.name, chosenOccasion, speech)
+        return Triple(chosenOutfit.name, chosenOccasion, speech)
     }
 
     fun saveAiModel(modelId: String, economicMode: Boolean) {

@@ -9,6 +9,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
@@ -81,7 +82,12 @@ import com.example.mina.ui.theme.MinaDangerRed
 import com.example.mina.ui.theme.MinaSakuraPink
 import com.example.mina.ui.theme.MinaVioletDeep
 import com.example.mina.ui.theme.MinaVioletPrimary
-import java.util.Locale
+import android.graphics.Bitmap
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.runtime.rememberCoroutineScope
+import com.example.mina.data.ImageStorageHelper
+import kotlinx.coroutines.launch
 import kotlin.math.sin
 
 @Composable
@@ -89,10 +95,11 @@ fun VoiceChatScreen(
     profile: UserProfile,
     customOutfitPath: String?,
     streamState: ChatStreamState,
-    onSendVoiceMessage: (String, onAiReply: (String) -> Unit) -> Unit,
+    onSendVoiceMessage: (String, Bitmap?, onAiReply: (String) -> Unit) -> Unit,
     onHangUp: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val outfit = MinaCatalog.outfitFor(profile.selectedOutfitId)
 
     var isListening by remember { mutableStateOf(false) }
@@ -109,6 +116,21 @@ fun VoiceChatScreen(
         engine = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 engine?.language = Locale("pt", "BR")
+                // Youthful, sweet, melodic feminine voice parameters
+                engine?.setPitch(1.28f)
+                engine?.setSpeechRate(1.05f)
+                try {
+                    val femaleVoice = engine?.voices?.firstOrNull { v ->
+                        v.locale.language == "pt" && (
+                            v.name.contains("female", ignoreCase = true) ||
+                                v.name.contains("pt-br-x-", ignoreCase = true) ||
+                                v.features.any { it.contains("female", ignoreCase = true) }
+                        )
+                    }
+                    if (femaleVoice != null) {
+                        engine?.voice = femaleVoice
+                    }
+                } catch (_: Exception) {}
                 ttsReady = true
             }
         }
@@ -141,6 +163,25 @@ fun VoiceChatScreen(
         }
     }
 
+    val screenPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                ImageStorageHelper.savePickedImage(context, uri, subfolder = "screen_shares")
+                    .onSuccess { (_, bitmap) ->
+                        onSendVoiceMessage(
+                            "Mina, olha a minha tela agora e me diz o que você está vendo! Dá a sua opinião sincera e comente sobre o que está nela ♡",
+                            bitmap
+                        ) { reply -> speakReply(reply) }
+                    }
+                    .onFailure {
+                        voiceStatusError = "Não foi possível carregar a imagem da tela."
+                    }
+            }
+        }
+    }
+
     val speechRecognizer = remember(context) {
         if (SpeechRecognizer.isRecognitionAvailable(context)) {
             SpeechRecognizer.createSpeechRecognizer(context)
@@ -168,7 +209,7 @@ fun VoiceChatScreen(
                 val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                 if (spoken.isNotBlank()) {
                     transcript = spoken
-                    onSendVoiceMessage(spoken) { reply -> speakReply(reply) }
+                    onSendVoiceMessage(spoken, null) { reply -> speakReply(reply) }
                 }
             }
             override fun onPartialResults(partialResults: Bundle?) {
@@ -363,6 +404,26 @@ fun VoiceChatScreen(
                         )
                     }
 
+                    IconButton(
+                        onClick = {
+                            screenPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x99311B52))
+                            .border(1.dp, MinaSakuraPink.copy(alpha = 0.5f), CircleShape)
+                            .testTag("voice_view_screen_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhoneAndroid,
+                            contentDescription = "Ver Tela",
+                            tint = MinaSakuraPink
+                        )
+                    }
+
                     Box(
                         modifier = Modifier
                             .size(92.dp)
@@ -454,7 +515,7 @@ fun VoiceChatScreen(
                             transcript = spoken
                             fallbackText = ""
                             showFallbackInput = false
-                            onSendVoiceMessage(spoken) { reply -> speakReply(reply) }
+                            onSendVoiceMessage(spoken, null) { reply -> speakReply(reply) }
                         }
                     }
                 ) {

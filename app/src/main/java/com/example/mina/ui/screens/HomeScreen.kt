@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Face
@@ -89,7 +90,8 @@ fun HomeScreen(
     onOpenMemories: () -> Unit,
     onOpenAiModels: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenRoom: () -> Unit
+    onOpenRoom: () -> Unit,
+    onMinaAutonomousChoose: () -> Unit = {}
 ) {
     val outfit = MinaCatalog.outfitFor(profile.selectedOutfitId)
     val lastMinaGreeting = messages.lastOrNull { it.sender == "mina" }?.text
@@ -284,6 +286,15 @@ fun HomeScreen(
                                 onClick = {
                                     menuExpanded = false
                                     onOpenWardrobe()
+                                }
+                            )
+                            MinaMenuRow(
+                                icon = Icons.Default.AutoAwesome,
+                                label = "Mina, Escolha seu Figurino & Cenário",
+                                testTag = "home_mina_choose_outfit_tile",
+                                onClick = {
+                                    menuExpanded = false
+                                    onMinaAutonomousChoose()
                                 }
                             )
                             MinaMenuRow(

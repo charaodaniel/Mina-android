@@ -176,6 +176,12 @@ object MinaCatalog {
             displayName = "Gemini 3.8 Flash",
             subtitle = "Equilíbrio entre velocidade, criatividade e contexto",
             badge = "Equilibrado"
+        ),
+        AiModelOption(
+            id = "mina-offline-compact",
+            displayName = "Mina Compacta (Offline)",
+            subtitle = "Motor On-Device: volume, apps, previsão e comandos 100% offline",
+            badge = "On-Device"
         )
     )
 

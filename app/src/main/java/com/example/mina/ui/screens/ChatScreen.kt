@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import android.speech.tts.TextToSpeech
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -39,6 +40,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Weekend
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -110,6 +113,37 @@ fun ChatScreen(
 
     val listState = rememberLazyListState()
 
+    val tts = remember(context) {
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                engine?.language = java.util.Locale("pt", "BR")
+                engine?.setPitch(1.28f)
+                engine?.setSpeechRate(1.05f)
+                try {
+                    val femaleVoice = engine?.voices?.firstOrNull { v ->
+                        v.locale.language == "pt" && (
+                            v.name.contains("female", ignoreCase = true) ||
+                                v.name.contains("pt-br-x-", ignoreCase = true) ||
+                                v.features.any { it.contains("female", ignoreCase = true) }
+                        )
+                    }
+                    if (femaleVoice != null) {
+                        engine?.voice = femaleVoice
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+        engine
+    }
+
+    androidx.compose.runtime.DisposableEffect(tts) {
+        onDispose {
+            tts.stop()
+            tts.shutdown()
+        }
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -123,6 +157,25 @@ fun ChatScreen(
                     }
                     .onFailure { err ->
                         localError = err.localizedMessage ?: "Não foi possível carregar a imagem."
+                    }
+            }
+        }
+    }
+
+    val screenPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                localError = null
+                ImageStorageHelper.savePickedImage(context, uri, subfolder = "chat_screen_caps")
+                    .onSuccess { (path, bitmap) ->
+                        pendingImagePath = path
+                        pendingBitmap = bitmap
+                        inputText = "Mina, olha a minha tela agora e me diz o que você está vendo! Dá a sua opinião sincera e comente sobre o que está nela ♡"
+                    }
+                    .onFailure { err ->
+                        localError = err.localizedMessage ?: "Não foi possível carregar a captura da tela."
                     }
             }
         }
@@ -346,6 +399,35 @@ fun ChatScreen(
                                 contentDescription = "Remover imagem",
                                 modifier = Modifier.size(18.dp)
                             )
+                        }
+                    }
+
+                    // Quick suggestion chips for photo analysis / opinion
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "O que acha dessa foto? ♡",
+                            "Dá sua opinião sincera 😏",
+                            "Pesquisa sobre isso 🔍"
+                        ).forEach { suggestion ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MinaVioletPrimary.copy(alpha = 0.22f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { inputText = suggestion }
+                            ) {
+                                Text(
+                                    text = suggestion,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MinaSakuraPink,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
                 }

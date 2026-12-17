@@ -211,19 +211,20 @@ fun AiModelsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val isOffline = selectedModelId == "mina-offline-compact"
                                 Text(
-                                    text = "Firebase AI Logic (Gemini)",
+                                    text = if (isOffline) "Motor On-Device Local" else "Firebase AI Logic (Gemini)",
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = MinaOnlineGreen.copy(alpha = 0.16f)
+                                    color = if (isOffline) MinaSakuraPink.copy(alpha = 0.2f) else MinaOnlineGreen.copy(alpha = 0.16f)
                                 ) {
                                     Text(
-                                        text = "Nuvem",
+                                        text = if (isOffline) "Offline / Aparelho" else "Nuvem",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MinaOnlineGreen,
+                                        color = if (isOffline) MinaSakuraPink else MinaOnlineGreen,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )

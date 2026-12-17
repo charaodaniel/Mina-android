@@ -62,6 +62,22 @@ class MainActivityRobolectricTest {
 
         composeRule.onNodeWithTag("home_mina_menu_button").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_personality_tile").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Personalidade").assertIsDisplayed()
+        composeRule.onNodeWithTag("personality_back_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("home_mina_menu_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_ai_models_tile").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Modelos de IA").assertIsDisplayed()
+        composeRule.onNodeWithTag("ai_models_back_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("home_mina_menu_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("home_settings_tile").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Configurações").assertIsDisplayed()
