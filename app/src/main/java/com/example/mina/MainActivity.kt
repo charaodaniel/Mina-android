@@ -1,20 +1,26 @@
 package com.example.mina
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.ChatBubble
@@ -33,11 +39,18 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -57,17 +70,29 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.mina.auth.signOut
+import com.example.mina.data.AssistantDefaults
+import com.example.mina.data.LocalAiProviderStore
 import com.example.mina.data.LocalMinaStore
 import com.example.mina.data.MinaAiService
 import com.example.mina.data.MinaRepository
+import com.example.mina.data.MinaScreenKey
+import com.example.mina.data.MinaSpeechEngine
+import com.example.mina.data.MinaWakeWordManager
 import com.example.mina.data.UserProfile
+import com.example.mina.data.WakeListenerMode
 import com.example.mina.firebase.configureAppCheck
 import com.example.mina.ui.MinaViewModel
 import com.example.mina.ui.UiState
+import com.example.mina.ui.components.MinaWakeOverlay
+import com.example.mina.ui.components.WakeOverlayState
 import com.example.mina.ui.screens.AiModelsScreen
+import com.example.mina.ui.screens.AlbumScreen
 import com.example.mina.ui.screens.CharacterScreen
 import com.example.mina.ui.screens.ChatScreen
+import com.example.mina.ui.screens.DevStudioScreen
 import com.example.mina.ui.screens.HomeScreen
+import com.example.mina.ui.screens.ManualScreen
+import com.example.mina.ui.screens.ManuScreen
 import com.example.mina.ui.screens.MemoriesScreen
 import com.example.mina.ui.screens.PersonalityScreen
 import com.example.mina.ui.screens.SettingsScreen
@@ -92,10 +117,14 @@ import kotlinx.serialization.Serializable
 @Serializable data object SettingsRoute
 @Serializable data object VoiceChatRoute
 @Serializable data object CharacterRoute
+@Serializable data object ManuRoute
 @Serializable data object WardrobeRoute
 @Serializable data object PersonalityRoute
 @Serializable data object AiModelsRoute
 @Serializable data object VirtualRoomRoute
+@Serializable data object ManualRoute
+@Serializable data object AlbumRoute
+@Serializable data object DevStudioRoute
 
 private data class BottomNavTab(
     val route: Any,
@@ -128,6 +157,7 @@ class MainActivity : ComponentActivity() {
                     context.applicationContext.getString(R.string.firestore_database_id)
                 }
                 val localStore = remember(context) { LocalMinaStore(context) }
+                val providerStore = remember(context) { LocalAiProviderStore(context) }
                 val repository = remember(firestoreDatabaseId) {
                     MinaRepository(
                         db = FirebaseFirestore.getInstance(firestoreDatabaseId),
@@ -143,7 +173,8 @@ class MainActivity : ComponentActivity() {
                                 localStore = localStore,
                                 repository = repository,
                                 aiService = aiService,
-                                currentUserId = currentUser?.uid
+                                currentUserId = currentUser?.uid,
+                                providerStore = providerStore
                             )
                         }
                     }
@@ -172,12 +203,24 @@ private fun MinaAppContent(
     val roomState by viewModel.roomState.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val customOutfitPath by viewModel.customOutfitPath.collectAsStateWithLifecycle()
+    val customOutfits by viewModel.customOutfits.collectAsStateWithLifecycle()
+    val selectedScenarioId by viewModel.selectedScenarioId.collectAsStateWithLifecycle()
     val chatImagePaths by viewModel.chatImagePaths.collectAsStateWithLifecycle()
     val uploadedImages by viewModel.uploadedImages.collectAsStateWithLifecycle()
     val clonedRepoName by viewModel.clonedRepoName.collectAsStateWithLifecycle()
     val clonedAtLabel by viewModel.clonedAtLabel.collectAsStateWithLifecycle()
     val clonedArtifacts by viewModel.clonedArtifacts.collectAsStateWithLifecycle()
+    val savedDocuments by viewModel.savedDocuments.collectAsStateWithLifecycle()
+    val wakeWordEnabled by viewModel.wakeWordEnabled.collectAsStateWithLifecycle()
+    val handsFreeEnabled by viewModel.handsFreeEnabled.collectAsStateWithLifecycle()
+    val locationSharingEnabled by viewModel.locationSharingEnabled.collectAsStateWithLifecycle()
+    val lastLocationSummary by viewModel.lastLocationSummary.collectAsStateWithLifecycle()
+    val devProjects by viewModel.devProjects.collectAsStateWithLifecycle()
+    val devServerStatus by viewModel.devServerStatus.collectAsStateWithLifecycle()
+    val lastTermuxResult by viewModel.lastTermuxResult.collectAsStateWithLifecycle()
     val cloneState by viewModel.cloneState.collectAsStateWithLifecycle()
+    val providerSettings by viewModel.providerSettings.collectAsStateWithLifecycle()
+    val assistantSheets by viewModel.assistantSheets.collectAsStateWithLifecycle()
 
     val activeProfile = (profileState as? UiState.Success)?.data
         ?: UserProfile(userId = userId ?: "local")
@@ -324,6 +367,183 @@ private fun MinaAppContent(
                         }
                     }
                 ) { innerPadding ->
+                val isVoiceRouteActive = currentDestination?.hasRoute<VoiceChatRoute>() == true
+                val lifecycleOwner = LocalLifecycleOwner.current
+                val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                var wakeOverlayState by remember { mutableStateOf(WakeOverlayState()) }
+                var isForeground by remember { mutableStateOf(true) }
+
+                val wakeMinaSheet = assistantSheets["mina"] ?: AssistantDefaults.defaultMinaSheet()
+                val wakeManuSheet = assistantSheets["manu"] ?: AssistantDefaults.defaultManuSheet()
+                val wakeActiveSheet = if (!activeProfile.dualModeEnabled && activeProfile.activeAssistant == "manu") wakeManuSheet else wakeMinaSheet
+                val wakeSpeechEngine = remember(context) {
+                    MinaSpeechEngine(
+                        context = context,
+                        pitch = wakeActiveSheet.voicePitch,
+                        speechRate = wakeActiveSheet.voiceSpeed,
+                        selectedVoiceName = wakeActiveSheet.voiceName
+                    )
+                }
+                LaunchedEffect(wakeActiveSheet.voicePitch, wakeActiveSheet.voiceSpeed, wakeActiveSheet.voiceName) {
+                    wakeSpeechEngine.updateVoiceConfig(wakeActiveSheet.voicePitch, wakeActiveSheet.voiceSpeed, wakeActiveSheet.voiceName)
+                }
+                DisposableEffect(wakeSpeechEngine) {
+                    onDispose { wakeSpeechEngine.destroy() }
+                }
+
+                val wakeManagerRef = remember { arrayOf<MinaWakeWordManager?>(null) }
+                val wakeManager = remember(context) {
+                    MinaWakeWordManager(
+                        context = context,
+                        onWakeDetected = { trailingCommand ->
+                            val currentSheets = viewModel.assistantSheets.value
+                            val currentProf = (viewModel.profileState.value as? UiState.Success)?.data ?: activeProfile
+                            val currentSheet = if (!currentProf.dualModeEnabled && currentProf.activeAssistant == "manu") {
+                                currentSheets["manu"] ?: AssistantDefaults.defaultManuSheet()
+                            } else {
+                                currentSheets["mina"] ?: AssistantDefaults.defaultMinaSheet()
+                            }
+                            if (trailingCommand.isBlank()) {
+                                val greeting = if (currentSheet.id == "manu") {
+                                    "E aí! Tô ouvindo 💜 Pode falar!"
+                                } else {
+                                    "Oi! Estou ouvindo ♡ Pode falar!"
+                                }
+                                wakeOverlayState = WakeOverlayState(
+                                    visible = true,
+                                    statusLabel = "${currentSheet.name} ouvindo seu comando...",
+                                    heardText = "Ei Mina",
+                                    replyText = greeting,
+                                    isListeningCommand = true
+                                )
+                                if (currentProf.voiceEnabled) {
+                                    wakeManagerRef[0]?.pause()
+                                    wakeSpeechEngine.updateVoiceConfig(currentSheet.voicePitch, currentSheet.voiceSpeed, currentSheet.voiceName)
+                                    wakeSpeechEngine.speak(greeting) {
+                                        wakeManagerRef[0]?.listenForFollowUpCommand()
+                                    }
+                                } else {
+                                    wakeManagerRef[0]?.listenForFollowUpCommand()
+                                }
+                            } else {
+                                wakeOverlayState = WakeOverlayState(
+                                    visible = true,
+                                    statusLabel = "${currentSheet.name} processando comando...",
+                                    heardText = trailingCommand,
+                                    replyText = "",
+                                    isListeningCommand = false
+                                )
+                                wakeManagerRef[0]?.pause()
+                                viewModel.sendMessage(
+                                    rawText = trailingCommand,
+                                    context = context,
+                                    screenKey = MinaScreenKey.VOICE,
+                                    onAiReplyComplete = { reply ->
+                                        val cleanReply = reply.removePrefix("[Manu] ").trimStart()
+                                        val replySheet = if (reply.startsWith("[Manu] ")) {
+                                            viewModel.assistantSheets.value["manu"] ?: AssistantDefaults.defaultManuSheet()
+                                        } else {
+                                            viewModel.assistantSheets.value["mina"] ?: AssistantDefaults.defaultMinaSheet()
+                                        }
+                                        wakeOverlayState = WakeOverlayState(
+                                            visible = true,
+                                            statusLabel = "${replySheet.name} respondeu ♡",
+                                            heardText = trailingCommand,
+                                            replyText = cleanReply,
+                                            isListeningCommand = false
+                                        )
+                                        if (viewModel.profileState.value.let { (it as? UiState.Success)?.data?.voiceEnabled == true }) {
+                                            wakeSpeechEngine.updateVoiceConfig(replySheet.voicePitch, replySheet.voiceSpeed, replySheet.voiceName)
+                                            wakeSpeechEngine.speak(cleanReply) {
+                                                if (viewModel.wakeWordEnabled.value && isForeground && !isVoiceRouteActive) {
+                                                    wakeManagerRef[0]?.resume()
+                                                }
+                                            }
+                                        } else if (viewModel.wakeWordEnabled.value && isForeground && !isVoiceRouteActive) {
+                                            wakeManagerRef[0]?.resume()
+                                        }
+                                    }
+                                )
+                            }
+                        },
+                        onModeChanged = { mode ->
+                            if (mode == WakeListenerMode.LISTENING_COMMAND && wakeOverlayState.visible) {
+                                wakeOverlayState = wakeOverlayState.copy(
+                                    statusLabel = "Ouvindo seu comando...",
+                                    isListeningCommand = true
+                                )
+                            }
+                        },
+                        onPartialTranscript = { partial ->
+                            if (wakeOverlayState.visible) {
+                                wakeOverlayState = wakeOverlayState.copy(heardText = partial)
+                            }
+                        },
+                        onUnavailable = { err ->
+                            viewModel.setWakeWordEnabled(false, announce = false)
+                            viewModel.showBannerMessage(err)
+                        }
+                    ).also { wakeManagerRef[0] = it }
+                }
+
+                DisposableEffect(lifecycleOwner, wakeManager) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_RESUME -> isForeground = true
+                            Lifecycle.Event.ON_PAUSE -> isForeground = false
+                            else -> Unit
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                        wakeManager.destroy()
+                    }
+                }
+
+                val wakePermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    if (granted) {
+                        viewModel.setWakeWordEnabled(true)
+                    } else {
+                        viewModel.setWakeWordEnabled(false, announce = false)
+                        viewModel.showBannerMessage("Permissão de microfone necessária para ativar o \"Ei Mina\".")
+                    }
+                }
+
+                val handleToggleWakeWord: (Boolean) -> Unit = { enable ->
+                    if (!enable) {
+                        viewModel.setWakeWordEnabled(false)
+                        wakeOverlayState = WakeOverlayState(visible = false)
+                    } else {
+                        val granted = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            viewModel.setWakeWordEnabled(true)
+                        } else {
+                            wakePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                }
+
+                LaunchedEffect(wakeWordEnabled, isForeground, isVoiceRouteActive) {
+                    val micGranted = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (wakeWordEnabled && isForeground && !isVoiceRouteActive && micGranted) {
+                        wakeManager.start()
+                    } else if (wakeWordEnabled && (!isForeground || isVoiceRouteActive)) {
+                        wakeManager.pause()
+                    } else {
+                        wakeManager.stop()
+                    }
+                }
+
+                Box(modifier = Modifier.fillMaxSize()) {
                     Surface(
                         modifier = Modifier
                             .fillMaxSize()
@@ -339,6 +559,11 @@ private fun MinaAppContent(
                                     profile = activeProfile,
                                     customOutfitPath = customOutfitPath,
                                     messages = activeMessages,
+                                    customOutfits = customOutfits,
+                                    assistantSheets = assistantSheets,
+                                    onSelectAssistantMode = { assistant, dual ->
+                                        viewModel.setAssistantMode(assistant, dual)
+                                    },
                                     onStartChat = { navController.navigate(ChatRoute) },
                                     onOpenVoiceChat = { navController.navigate(VoiceChatRoute) },
                                     onOpenCharacter = { navController.navigate(CharacterRoute) },
@@ -348,7 +573,24 @@ private fun MinaAppContent(
                                     onOpenAiModels = { navController.navigate(AiModelsRoute) },
                                     onOpenSettings = { navController.navigate(SettingsRoute) },
                                     onOpenRoom = { navController.navigate(VirtualRoomRoute) },
-                                    onMinaAutonomousChoose = { viewModel.minaAutonomousChooseAppearance() }
+                                    onOpenManual = { navController.navigate(ManualRoute) },
+                                    onOpenAlbum = { navController.navigate(AlbumRoute) },
+                                    onOpenDevStudio = { navController.navigate(DevStudioRoute) },
+                                    onOpenManu = { navController.navigate(ManuRoute) },
+                                    wakeWordEnabled = wakeWordEnabled,
+                                    onToggleWakeWord = handleToggleWakeWord,
+                                    onMinaAutonomousChoose = { viewModel.minaAutonomousChooseAppearance() },
+                                    onShareScreenToChat = { capture ->
+                                        viewModel.sendMessage(
+                                            rawText = "Mina, olha a minha tela agora e me diz o que você está vendo! Dá a sua opinião sincera sobre o visual/wallpaper ♡",
+                                            attachedImage = capture.bitmap,
+                                            attachedImagePath = capture.path,
+                                            context = context,
+                                            screenKey = MinaScreenKey.SCREEN_VISION
+                                        )
+                                        navController.navigate(ChatRoute)
+                                    },
+                                    onScreenCaptureError = { msg -> viewModel.showBannerMessage(msg) }
                                 )
                             }
 
@@ -360,12 +602,26 @@ private fun MinaAppContent(
                                     messages = activeMessages,
                                     chatImagePaths = chatImagePaths,
                                     streamState = chatStreamState,
-                                    onSendMessage = { text, bmp, path ->
+                                    savedDocuments = savedDocuments,
+                                    devServerUrl = devServerStatus.takeIf { it.isRunning }?.let {
+                                        it.primaryLanUrl.ifBlank { it.url }
+                                    }.orEmpty(),
+                                    assistantSheets = assistantSheets,
+                                    nextTurnSpeaker = viewModel.resolveNextResponder(activeProfile, activeMessages),
+                                    onSelectAssistantMode = { assistant, dual ->
+                                        viewModel.setAssistantMode(assistant, dual)
+                                    },
+                                    onOpenManu = { navController.navigate(ManuRoute) },
+                                    onOpenDevStudio = { navController.navigate(DevStudioRoute) },
+                                    onDeleteSavedDocument = { id -> viewModel.deleteSavedDocument(id) },
+                                    onSendMessage = { text, bmp, path, docs ->
                                         viewModel.sendMessage(
                                             rawText = text,
                                             attachedImage = bmp,
                                             attachedImagePath = path,
-                                            context = chatContext
+                                            context = chatContext,
+                                            screenKey = MinaScreenKey.CHAT,
+                                            attachedDocuments = docs
                                         )
                                     },
                                     onOpenVoiceChat = { navController.navigate(VoiceChatRoute) },
@@ -382,11 +638,32 @@ private fun MinaAppContent(
                                     profile = activeProfile,
                                     customOutfitPath = customOutfitPath,
                                     streamState = chatStreamState,
+                                    assistantSheets = assistantSheets,
+                                    handsFreeEnabled = handsFreeEnabled,
+                                    onToggleHandsFree = { enabled -> viewModel.setHandsFreeEnabled(enabled, announce = false) },
+                                    onSelectAssistantMode = { assistant, dual ->
+                                        viewModel.setAssistantMode(assistant, dual)
+                                    },
+                                    onSaveVoiceSettings = { enabled, pitch, speed, preset, voiceName ->
+                                        viewModel.saveVoiceSettings(enabled, pitch, speed, preset, voiceName)
+                                        if (!activeProfile.dualModeEnabled && activeProfile.activeAssistant == "manu") {
+                                            val manu = assistantSheets["manu"] ?: AssistantDefaults.defaultManuSheet()
+                                            viewModel.saveAssistantSheet(
+                                                manu.copy(
+                                                    voicePitch = pitch,
+                                                    voiceSpeed = speed,
+                                                    voicePreset = preset,
+                                                    voiceName = voiceName
+                                                )
+                                            )
+                                        }
+                                    },
                                     onSendVoiceMessage = { spoken, bmp, onReply ->
                                         viewModel.sendMessage(
                                             rawText = spoken,
                                             attachedImage = bmp,
                                             context = voiceContext,
+                                            screenKey = MinaScreenKey.VOICE,
                                             onAiReplyComplete = onReply
                                         )
                                     },
@@ -398,6 +675,7 @@ private fun MinaAppContent(
                                 CharacterScreen(
                                     profile = activeProfile,
                                     customOutfitPath = customOutfitPath,
+                                    customOutfits = customOutfits,
                                     onApplyAppearance = { outfitId, occasion, expression ->
                                         viewModel.saveAppearance(outfitId, occasion, expression)
                                     },
@@ -407,10 +685,32 @@ private fun MinaAppContent(
                                 )
                             }
 
+                            composable<ManuRoute> {
+                                ManuScreen(
+                                    activeAssistant = activeProfile.activeAssistant,
+                                    onSelectAssistant = { assistant -> viewModel.setActiveAssistant(assistant) },
+                                    dualModeEnabled = activeProfile.dualModeEnabled,
+                                    onToggleDualMode = { enabled -> viewModel.setDualModeEnabled(enabled) },
+                                    assistantSheets = assistantSheets,
+                                    onSaveSheet = { sheet -> viewModel.saveAssistantSheet(sheet) },
+                                    onResetSheet = { id -> viewModel.resetAssistantSheet(id) },
+                                    onPickSheetAvatar = { id, uri -> viewModel.updateAssistantSheetAvatar(context, id, uri) },
+                                    onClearSheetAvatar = { id ->
+                                        val current = assistantSheets[id]
+                                        if (current != null) {
+                                            viewModel.saveAssistantSheet(current.copy(avatarPath = null))
+                                        }
+                                    },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
                             composable<WardrobeRoute> {
                                 WardrobeScreen(
                                     profile = activeProfile,
                                     customOutfitPath = customOutfitPath,
+                                    customOutfits = customOutfits,
+                                    selectedScenarioId = selectedScenarioId,
                                     onSelectOutfit = { outfit ->
                                         viewModel.saveAppearance(
                                             outfitId = outfit.id,
@@ -422,7 +722,72 @@ private fun MinaAppContent(
                                     onUploadCustomOutfit = { uri ->
                                         viewModel.uploadCustomOutfit(context, uri)
                                     },
+                                    onAddCustomOutfitModel = { uri, name, desc, cat, occ, isScenario, style ->
+                                        viewModel.addCustomOutfitModel(
+                                            context = context,
+                                            uri = uri,
+                                            name = name,
+                                            description = desc,
+                                            category = cat,
+                                            occasion = occ,
+                                            isScenario = isScenario,
+                                            styleLevel = style
+                                        )
+                                    },
+                                    onDeleteCustomOutfit = { id ->
+                                        viewModel.deleteCustomOutfitModel(id)
+                                    },
+                                    onSelectCustomScenario = { id ->
+                                        viewModel.selectCustomScenario(id)
+                                    },
                                     onMinaAutonomousChoose = { viewModel.minaAutonomousChooseAppearance() },
+                                    onOpenAlbum = { navController.navigate(AlbumRoute) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable<AlbumRoute> {
+                                AlbumScreen(
+                                    profile = activeProfile,
+                                    customOutfitPath = customOutfitPath,
+                                    customOutfits = customOutfits,
+                                    selectedScenarioId = selectedScenarioId,
+                                    onApplyOutfit = { outfitId, occasion, expression ->
+                                        viewModel.saveAppearance(
+                                            outfitId = outfitId,
+                                            occasion = occasion,
+                                            expression = expression
+                                        )
+                                    },
+                                    onSelectScenario = { id ->
+                                        viewModel.selectCustomScenario(id)
+                                    },
+                                    onAddCustomOutfitModel = { uri, name, desc, cat, occ, isScenario, style ->
+                                        viewModel.addCustomOutfitModel(
+                                            context = context,
+                                            uri = uri,
+                                            name = name,
+                                            description = desc,
+                                            category = cat,
+                                            occasion = occ,
+                                            isScenario = isScenario,
+                                            styleLevel = style
+                                        )
+                                    },
+                                    onUpdateCustomOutfitModel = { recordId, name, desc, cat, occ, isScenario, style ->
+                                        viewModel.updateCustomOutfitModel(
+                                            recordId = recordId,
+                                            name = name,
+                                            description = desc,
+                                            category = cat,
+                                            occasion = occ,
+                                            isScenario = isScenario,
+                                            styleLevel = style
+                                        )
+                                    },
+                                    onDeleteCustomOutfitModel = { id ->
+                                        viewModel.deleteCustomOutfitModel(id)
+                                    },
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -461,8 +826,15 @@ private fun MinaAppContent(
                             composable<AiModelsRoute> {
                                 AiModelsScreen(
                                     profile = activeProfile,
-                                    onSaveAiModel = { modelId, economic ->
-                                        viewModel.saveAiModel(modelId, economic)
+                                    providerSettings = providerSettings,
+                                    onTestProvider = { cfg -> viewModel.testProviderConnection(cfg) },
+                                    onSaveAiModel = { modelId, economic, thinkingMode, updatedProviders ->
+                                        viewModel.saveAiAndProviderSettings(
+                                            modelId = modelId,
+                                            economicMode = economic,
+                                            thinkingMode = thinkingMode,
+                                            settings = updatedProviders
+                                        )
                                         navController.popBackStack()
                                     },
                                     onBack = { navController.popBackStack() }
@@ -483,13 +855,32 @@ private fun MinaAppContent(
                                     onSaveSettings = { theme, voice, lang, notif, anim ->
                                         viewModel.saveSettings(theme, voice, lang, notif, anim)
                                     },
+                                    onSaveVoiceSettings = { voice, pitch, speed, preset, voiceName ->
+                                        viewModel.saveVoiceSettings(voice, pitch, speed, preset, voiceName)
+                                    },
                                     onOpenPersonality = { navController.navigate(PersonalityRoute) },
                                     onOpenAiModels = { navController.navigate(AiModelsRoute) },
                                     onOpenWardrobe = { navController.navigate(WardrobeRoute) },
+                                    onOpenAlbum = { navController.navigate(AlbumRoute) },
+                                    onOpenManual = { navController.navigate(ManualRoute) },
+                                    onOpenDevStudio = { navController.navigate(DevStudioRoute) },
+                                    onOpenCharacter = { navController.navigate(CharacterRoute) },
+                                    onOpenManu = { navController.navigate(ManuRoute) },
+                                    onOpenMemories = { navController.navigate(MemoriesRoute) },
+                                    onOpenRoom = { navController.navigate(VirtualRoomRoute) },
+                                    onOpenChat = { navController.navigate(ChatRoute) },
+                                    onMinaAutonomousChoose = { viewModel.minaAutonomousChooseAppearance() },
+                                    wakeWordEnabled = wakeWordEnabled,
+                                    onToggleWakeWord = handleToggleWakeWord,
+                                    locationSharingEnabled = locationSharingEnabled,
+                                    lastLocationSummary = lastLocationSummary,
+                                    onToggleLocationSharing = { enabled -> viewModel.setLocationSharingEnabled(enabled) },
+                                    onRefreshLocation = { viewModel.refreshAndSaveLocation(context) },
+                                    onUploadDeviceFile = { uri -> viewModel.saveDeviceFileToGallery(context, uri) },
                                     onUploadImage = { uri -> viewModel.uploadGalleryImage(context, uri) },
                                     onUseImageAsMina = { path -> viewModel.useGalleryImageAsMina(path) },
                                     onSendImageToChat = { path ->
-                                        viewModel.sendGalleryImageToChat(path)
+                                        viewModel.sendGalleryImageToChat(path, context)
                                         navController.navigate(ChatRoute)
                                     },
                                     onRemoveImage = { path -> viewModel.removeGalleryImage(path) },
@@ -510,15 +901,118 @@ private fun MinaAppContent(
                                 VirtualRoomScreen(
                                     profile = activeProfile,
                                     customOutfitPath = customOutfitPath,
+                                    customOutfits = customOutfits,
+                                    assistantSheets = assistantSheets,
                                     roomState = roomState,
+                                    onSelectAssistantMode = { assistant, dual ->
+                                        viewModel.setAssistantMode(assistant, dual)
+                                    },
                                     onAction = { action -> viewModel.triggerRoomAction(action) },
                                     onOpenWardrobe = { navController.navigate(WardrobeRoute) },
                                     onOpenChat = { navController.navigate(ChatRoute) },
                                     onBack = { navController.popBackStack() }
                                 )
                             }
+
+                            composable<ManualRoute> {
+                                ManualScreen(
+                                    profile = activeProfile,
+                                    wakeWordEnabled = wakeWordEnabled,
+                                    onToggleWakeWord = handleToggleWakeWord,
+                                    onRunCommand = { cmd ->
+                                        val cleaned = cmd.trim()
+                                        if (cleaned.equals("Ei Mina", ignoreCase = true)) {
+                                            handleToggleWakeWord(true)
+                                        } else {
+                                            viewModel.sendMessage(
+                                                rawText = cleaned,
+                                                context = context,
+                                                screenKey = MinaScreenKey.CHAT
+                                            )
+                                            navController.navigate(ChatRoute)
+                                        }
+                                    },
+                                    onAskInChat = { question ->
+                                        viewModel.sendMessage(
+                                            rawText = question,
+                                            context = context,
+                                            screenKey = MinaScreenKey.CHAT
+                                        )
+                                        navController.navigate(ChatRoute)
+                                    },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable<DevStudioRoute> {
+                                DevStudioScreen(
+                                    profile = activeProfile,
+                                    devProjects = devProjects,
+                                    serverStatus = devServerStatus,
+                                    lastTermuxResult = lastTermuxResult,
+                                    onCreateProject = { name, stack, port, autoStart ->
+                                        viewModel.createDevProject(
+                                            context = context,
+                                            name = name,
+                                            stack = stack,
+                                            port = port,
+                                            autoStartServer = autoStart
+                                        )
+                                    },
+                                    onCreateAndStartWebChat = {
+                                        viewModel.createAndStartWebChatServer(context)
+                                    },
+                                    onSaveProjectFile = { projectId, relPath, content ->
+                                        viewModel.saveDevProjectFile(projectId, relPath, content)
+                                    },
+                                    onDeleteProject = { projectId ->
+                                        viewModel.deleteDevProject(projectId)
+                                    },
+                                    onStartLocalServer = { projectId ->
+                                        viewModel.startLocalDevServer(projectId)
+                                    },
+                                    onStopLocalServer = {
+                                        viewModel.stopLocalDevServer()
+                                    },
+                                    onRefreshLanUrl = {
+                                        viewModel.refreshDevServerLanUrls()
+                                    },
+                                    onRunTermuxCommand = { cmd ->
+                                        viewModel.runTermuxCommand(context, cmd)
+                                    },
+                                    onSyncAndRunInTermux = { projectId ->
+                                        viewModel.syncAndRunProjectInTermux(context, projectId)
+                                    },
+                                    onClearTermuxResult = {
+                                        viewModel.clearTermuxResult()
+                                    },
+                                    onShowBanner = { msg ->
+                                        viewModel.showBannerMessage(msg)
+                                    },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
                         }
                     }
+
+                    MinaWakeOverlay(
+                        state = wakeOverlayState,
+                        onOpenChat = {
+                            wakeOverlayState = WakeOverlayState(visible = false)
+                            navController.navigate(ChatRoute)
+                        },
+                        onDismiss = {
+                            wakeSpeechEngine.stopSpeaking()
+                            wakeOverlayState = WakeOverlayState(visible = false)
+                            if (wakeWordEnabled && isForeground && !isVoiceRouteActive) {
+                                wakeManager.resume()
+                            }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = statusBarTop + 62.dp)
+                    )
+                }
                 }
             }
         }

@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import com.example.mina.data.CustomOutfitRecord
 import com.example.mina.data.ImageStorageHelper
 import com.example.mina.data.MinaCatalog
 
@@ -16,11 +17,22 @@ fun MinaOutfitImage(
     customOutfitPath: String?,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Crop
+    contentScale: ContentScale = ContentScale.Crop,
+    customOutfits: List<CustomOutfitRecord> = emptyList()
 ) {
-    val customBitmap = remember(outfitId, customOutfitPath) {
-        if (outfitId == "custom_photo" && !customOutfitPath.isNullOrBlank()) {
-            ImageStorageHelper.loadBitmapFromPath(customOutfitPath)
+    val resolvedPath = remember(outfitId, customOutfitPath, customOutfits) {
+        val byId = customOutfits.firstOrNull { it.id == outfitId }?.imagePath
+        when {
+            !byId.isNullOrBlank() -> byId
+            outfitId == "custom_photo" && !customOutfitPath.isNullOrBlank() -> customOutfitPath
+            outfitId.startsWith("custom_") && !customOutfitPath.isNullOrBlank() -> customOutfitPath
+            else -> null
+        }
+    }
+
+    val customBitmap = remember(resolvedPath) {
+        if (!resolvedPath.isNullOrBlank()) {
+            ImageStorageHelper.loadBitmapFromPath(resolvedPath)
         } else {
             null
         }
@@ -34,7 +46,7 @@ fun MinaOutfitImage(
             contentScale = contentScale
         )
     } else {
-        val outfit = MinaCatalog.outfitFor(outfitId)
+        val outfit = MinaCatalog.outfitFor(outfitId, customOutfits)
         Image(
             painter = painterResource(id = outfit.drawableRes),
             contentDescription = contentDescription,

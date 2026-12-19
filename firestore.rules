@@ -41,10 +41,14 @@ service cloud.firestore {
         data.selectedOutfitId is string && data.selectedOutfitId.size() >= 1 && data.selectedOutfitId.size() <= 40 &&
         data.selectedOccasion in ['Dia a Dia', 'Trabalho', 'Noite', 'Dormir'] &&
         data.selectedExpression in ['Sorriso', 'Carinhosa', 'Surpresa', 'Sonolenta'] &&
-        data.selectedModel in ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'] &&
+        data.selectedModel in ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'mina-offline-compact'] &&
         data.economicMode is bool &&
         data.themeMode in ['Automático', 'Escuro', 'Claro'] &&
         data.voiceEnabled is bool &&
+        (!('voicePitch' in data) || (data.voicePitch is number && data.voicePitch >= 0.8 && data.voicePitch <= 1.6)) &&
+        (!('voiceSpeed' in data) || (data.voiceSpeed is number && data.voiceSpeed >= 0.8 && data.voiceSpeed <= 1.4)) &&
+        (!('voicePreset' in data) || data.voicePreset in ['Jovem & Doce', 'Suave & Romântica', 'Alegre & Atrevida', 'Natural']) &&
+        (!('thinkingMode' in data) || data.thinkingMode in ['Rápido', 'Profundo']) &&
         data.language is string && data.language.size() >= 1 && data.language.size() <= 30 &&
         data.notificationsEnabled is bool &&
         data.animationsEnabled is bool &&
@@ -91,7 +95,8 @@ service cloud.firestore {
           'conversationStyle', 'moreAffectionate', 'tellJokes',
           'selectedOutfitId', 'selectedOccasion', 'selectedExpression',
           'selectedModel', 'economicMode', 'themeMode',
-          'voiceEnabled', 'language', 'notificationsEnabled', 'animationsEnabled',
+          'voiceEnabled', 'voicePitch', 'voiceSpeed', 'voicePreset', 'thinkingMode',
+          'language', 'notificationsEnabled', 'animationsEnabled',
           'createdAt', 'updatedAt'
         ]) &&
         isValidUserProfile(incoming(), userId);
@@ -113,7 +118,10 @@ service cloud.firestore {
             'selectedOutfitId', 'selectedOccasion', 'selectedExpression', 'updatedAt'
           ]) ||
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'selectedModel', 'economicMode', 'updatedAt'
+            'selectedModel', 'economicMode', 'thinkingMode', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'voiceEnabled', 'voicePitch', 'voiceSpeed', 'voicePreset', 'updatedAt'
           ]) ||
           incoming().diff(existing()).affectedKeys().hasOnly([
             'themeMode', 'voiceEnabled', 'language',

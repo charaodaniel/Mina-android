@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -99,6 +100,8 @@ fun MemoriesScreen(
         if (showAllMemories || memories.size <= 3) memories else memories.take(3)
     }
 
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -107,7 +110,7 @@ fun MemoriesScreen(
             start = 16.dp,
             end = 16.dp,
             top = topInset + 10.dp,
-            bottom = 24.dp
+            bottom = bottomInset + 24.dp
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {

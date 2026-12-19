@@ -56,8 +56,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.mina.data.CustomOutfitRecord
 import com.example.mina.data.MinaCatalog
+import com.example.mina.data.MinaShynessReactionHelper
 import com.example.mina.data.UserProfile
+import com.example.mina.ui.components.MinaBlushOverlay
 import com.example.mina.ui.components.MinaOutfitImage
 import com.example.mina.ui.theme.MinaSakuraPink
 import com.example.mina.ui.theme.MinaVioletDeep
@@ -68,6 +71,7 @@ import com.example.mina.ui.theme.MinaVioletPrimary
 fun CharacterScreen(
     profile: UserProfile,
     customOutfitPath: String?,
+    customOutfits: List<CustomOutfitRecord> = emptyList(),
     onApplyAppearance: (outfitId: String, occasion: String, expression: String) -> Unit,
     onOpenWardrobe: () -> Unit,
     onMinaAutonomousChoose: () -> Unit = {},
@@ -83,7 +87,17 @@ fun CharacterScreen(
         selectedExpression = profile.selectedExpression
     }
 
-    val currentOutfit = MinaCatalog.outfitFor(selectedOutfitId)
+    val currentOutfit = MinaCatalog.outfitFor(selectedOutfitId, customOutfits)
+    val customRec = customOutfits.firstOrNull { it.id == selectedOutfitId }
+    val activeStyle = customRec?.styleLevel
+        ?: MinaShynessReactionHelper.inferStyleLevel(currentOutfit.name, currentOutfit.description, selectedOccasion)
+    val shyReaction = MinaShynessReactionHelper.evaluateReaction(
+        outfitName = currentOutfit.name,
+        styleLevel = activeStyle,
+        description = currentOutfit.description,
+        occasion = selectedOccasion
+    )
+    val isBlushing = shyReaction.isShy || selectedExpression.equals("Envergonhada", ignoreCase = true)
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -157,9 +171,16 @@ fun CharacterScreen(
                                 MinaOutfitImage(
                                     outfitId = selectedOutfitId,
                                     customOutfitPath = customOutfitPath,
+                                    customOutfits = customOutfits,
                                     contentDescription = currentOutfit.name,
                                     modifier = Modifier.fillMaxSize(),
                                     contentScale = ContentScale.Crop
+                                )
+                                MinaBlushOverlay(
+                                    visible = isBlushing,
+                                    intensity = if (shyReaction.isShy) shyReaction.blushIntensity else 0.6f,
+                                    badgeLabel = if (shyReaction.badgeLabel.isNotBlank()) shyReaction.badgeLabel else "😳 Envergonhada",
+                                    badgeAlignment = Alignment.TopStart
                                 )
                                 Box(
                                     modifier = Modifier

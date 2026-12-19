@@ -86,6 +86,8 @@ class MinaRepository(
                 val safeExpression = if (base.selectedExpression in MinaCatalog.expressions) base.selectedExpression else "Sorriso"
                 val safeModel = if (base.selectedModel in MinaCatalog.aiModels.map { it.id }) base.selectedModel else "gemini-4-hydrogen"
                 val safeTheme = if (base.themeMode in MinaCatalog.themeModes) base.themeMode else "Escuro"
+                val safePreset = if (base.voicePreset in MinaCatalog.voicePresets) base.voicePreset else "Jovem & Doce"
+                val safeThinking = if (base.thinkingMode in MinaCatalog.thinkingModes) base.thinkingMode else "Rápido"
                 val initialProfile = mapOf(
                     "userId" to uid,
                     "userNickname" to base.userNickname.trim().take(40).ifBlank { "Você é meu dono ♡" },
@@ -105,6 +107,10 @@ class MinaRepository(
                     "economicMode" to base.economicMode,
                     "themeMode" to safeTheme,
                     "voiceEnabled" to base.voiceEnabled,
+                    "voicePitch" to base.voicePitch.coerceIn(MinaSpeechEngine.MIN_PITCH, MinaSpeechEngine.MAX_PITCH),
+                    "voiceSpeed" to base.voiceSpeed.coerceIn(MinaSpeechEngine.MIN_SPEED, MinaSpeechEngine.MAX_SPEED),
+                    "voicePreset" to safePreset,
+                    "thinkingMode" to safeThinking,
                     "language" to base.language.trim().take(30).ifBlank { "Português" },
                     "notificationsEnabled" to base.notificationsEnabled,
                     "animationsEnabled" to base.animationsEnabled,
@@ -148,6 +154,16 @@ class MinaRepository(
                             "title" to "Nossa primeira conversa",
                             "dateLabel" to today,
                             "iconType" to "heart",
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    userRef.collection("memories").document().set(
+                        mapOf(
+                            "userId" to uid,
+                            "title" to MANU_MEMORY_TITLE,
+                            "dateLabel" to today,
+                            "iconType" to "sparkle",
                             "createdAt" to FieldValue.serverTimestamp(),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
@@ -265,16 +281,19 @@ class MinaRepository(
     suspend fun updateAiModel(
         userId: String,
         selectedModel: String,
-        economicMode: Boolean
+        economicMode: Boolean,
+        thinkingMode: String = "Rápido"
     ): Result<Unit> {
         val path = "users/$userId"
         return try {
             val uid = requireUserId(userId)
             val validModel = if (selectedModel in MinaCatalog.aiModels.map { it.id }) selectedModel else "gemini-4-hydrogen"
+            val safeThinking = if (thinkingMode in MinaCatalog.thinkingModes) thinkingMode else "Rápido"
             db.collection("users").document(uid).update(
                 mapOf(
                     "selectedModel" to validModel,
                     "economicMode" to economicMode,
+                    "thinkingMode" to safeThinking,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -318,19 +337,79 @@ class MinaRepository(
         }
     }
 
+    suspend fun updateVoiceSettings(
+        userId: String,
+        voiceEnabled: Boolean,
+        pitch: Float,
+        speed: Float,
+        preset: String
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId(userId)
+            val safePitch = pitch.coerceIn(MinaSpeechEngine.MIN_PITCH, MinaSpeechEngine.MAX_PITCH)
+            val safeSpeed = speed.coerceIn(MinaSpeechEngine.MIN_SPEED, MinaSpeechEngine.MAX_SPEED)
+            val safePreset = if (preset in MinaCatalog.voicePresets) preset else "Jovem & Doce"
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "voiceEnabled" to voiceEnabled,
+                    "voicePitch" to safePitch,
+                    "voiceSpeed" to safeSpeed,
+                    "voicePreset" to safePreset,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateThinkingMode(
+        userId: String,
+        thinkingMode: String
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId(userId)
+            val safeMode = if (thinkingMode in MinaCatalog.thinkingModes) thinkingMode else "Rápido"
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "thinkingMode" to safeMode,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun addMessage(userId: String, sender: String, text: String): Result<Unit> {
         val path = "users/$userId/messages"
         return try {
             val uid = requireUserId(userId)
-            val cleanText = text.trim().take(4000)
+            val cleanText = text.trim().take(3990)
             require(cleanText.isNotEmpty()) { "Mensagem não pode ser vazia." }
-            val safeSender = if (sender == "user") "user" else "mina"
+            val isUser = sender == "user"
+            val isManu = sender.equals("manu", ignoreCase = true)
+            val safeSender = if (isUser) "user" else "mina"
+            val storedText = when {
+                isManu && !cleanText.startsWith("[Manu] ") -> "[Manu] $cleanText"
+                else -> cleanText
+            }.take(4000)
             val docRef = db.collection("users").document(uid).collection("messages").document()
             docRef.set(
                 mapOf(
                     "userId" to uid,
                     "sender" to safeSender,
-                    "text" to cleanText,
+                    "text" to storedText,
                     "timeLabel" to nowTimeLabel(),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()

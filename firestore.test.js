@@ -119,16 +119,38 @@ test("Owner UserProfile: create and all 5 partial update actions succeed", async
     })
   );
 
-  // 4. AI Model update
+  // 4. AI Model + Thinking Mode update
   await assertSucceeds(
     userRef.update({
       selectedModel: "gemini-3.5-flash-lite",
       economicMode: true,
+      thinkingMode: "Profundo",
       updatedAt: new Date(Date.now() - 700),
     })
   );
 
-  // 5. Settings update
+  // 4b. Offline compact model allowed
+  await assertSucceeds(
+    userRef.update({
+      selectedModel: "mina-offline-compact",
+      economicMode: false,
+      thinkingMode: "Rápido",
+      updatedAt: new Date(Date.now() - 650),
+    })
+  );
+
+  // 5. Voice settings update
+  await assertSucceeds(
+    userRef.update({
+      voiceEnabled: true,
+      voicePitch: 1.32,
+      voiceSpeed: 1.05,
+      voicePreset: "Jovem & Doce",
+      updatedAt: new Date(Date.now() - 620),
+    })
+  );
+
+  // 6. Settings update
   await assertSucceeds(
     userRef.update({
       themeMode: "Automático",

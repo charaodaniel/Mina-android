@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,7 +55,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.mina.data.MinaCatalog
+import com.example.mina.data.MultiProviderSettings
+import com.example.mina.data.ProviderEndpointConfig
+import com.example.mina.data.ProviderTestResult
 import com.example.mina.data.UserProfile
+import com.example.mina.ui.components.FailoverPrioritySection
+import com.example.mina.ui.components.MultiProviderSection
+import com.example.mina.ui.components.PerScreenModelSection
 import com.example.mina.ui.theme.MinaOnlineGreen
 import com.example.mina.ui.theme.MinaSakuraPink
 import com.example.mina.ui.theme.MinaVioletDeep
@@ -64,15 +71,24 @@ import com.example.mina.ui.theme.MinaVioletPrimary
 @Composable
 fun AiModelsScreen(
     profile: UserProfile,
-    onSaveAiModel: (modelId: String, economicMode: Boolean) -> Unit,
+    providerSettings: MultiProviderSettings = MultiProviderSettings(),
+    onTestProvider: (suspend (ProviderEndpointConfig) -> ProviderTestResult)? = null,
+    onSaveAiModel: (modelId: String, economicMode: Boolean, thinkingMode: String, providerSettings: MultiProviderSettings) -> Unit,
     onBack: () -> Unit
 ) {
     var selectedModelId by remember(profile.selectedModel) { mutableStateOf(profile.selectedModel) }
     var economicMode by remember(profile.economicMode) { mutableStateOf(profile.economicMode) }
+    var thinkingMode by remember(profile.thinkingMode) { mutableStateOf(profile.thinkingMode) }
+    var editedProviderSettings by remember(providerSettings) { mutableStateOf(providerSettings) }
 
-    LaunchedEffect(profile.selectedModel, profile.economicMode) {
+    LaunchedEffect(profile.selectedModel, profile.economicMode, profile.thinkingMode) {
         selectedModelId = profile.selectedModel
         economicMode = profile.economicMode
+        thinkingMode = profile.thinkingMode
+    }
+
+    LaunchedEffect(providerSettings) {
+        editedProviderSettings = providerSettings
     }
 
     val currentModel = MinaCatalog.aiModels.firstOrNull { it.id == selectedModelId }
@@ -357,6 +373,160 @@ fun AiModelsScreen(
                         }
                     }
                 }
+
+                // Thinking Optimization (Otimização de Pensamento)
+                item {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                MinaVioletPrimary.copy(alpha = 0.45f),
+                                RoundedCornerShape(18.dp)
+                            )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Psychology,
+                                    contentDescription = null,
+                                    tint = MinaSakuraPink,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "Otimização de Pensamento",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Ajusta o nível de raciocínio interno dos modelos de IA",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                val isRapido = thinkingMode == "Rápido"
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (isRapido) MinaVioletPrimary.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surface
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .border(
+                                            width = if (isRapido) 2.dp else 1.dp,
+                                            color = if (isRapido) MinaSakuraPink else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                            shape = RoundedCornerShape(14.dp)
+                                        )
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .testTag("thinking_mode_fast_card")
+                                        .clickable { thinkingMode = "Rápido" }
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text(
+                                            text = "Rápido",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isRapido) MinaSakuraPink else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "Respostas quase instantâneas, ideal para conversas fluidas e chamadas de voz.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                val isProfundo = thinkingMode == "Profundo"
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (isProfundo) MinaVioletPrimary.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surface
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .border(
+                                            width = if (isProfundo) 2.dp else 1.dp,
+                                            color = if (isProfundo) MinaSakuraPink else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                            shape = RoundedCornerShape(14.dp)
+                                        )
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .testTag("thinking_mode_deep_card")
+                                        .clickable { thinkingMode = "Profundo" }
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text(
+                                            text = "Profundo",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isProfundo) MinaSakuraPink else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "Reflexão mais elaborada e nuances emocionais mais ricas.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (selectedModelId == "mina-offline-compact") {
+                                Text(
+                                    text = "No modo offline, as respostas rodam localmente no aparelho. Esta preferência será aplicada automaticamente ao voltar para um modelo na nuvem.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else if (economicMode && thinkingMode == "Profundo") {
+                                Text(
+                                    text = "Com o Modo Econômico ativado, o pensamento é mantido leve automaticamente para evitar respostas cortadas.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MinaSakuraPink
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Multi-provider compatibility (Google, OpenRouter, Ollama, FreeLLMAPI)
+                item {
+                    MultiProviderSection(
+                        settings = editedProviderSettings,
+                        onSettingsChange = { editedProviderSettings = it },
+                        onTestProvider = onTestProvider
+                    )
+                }
+
+                // Automatic Failover Priority
+                item {
+                    FailoverPrioritySection(
+                        settings = editedProviderSettings,
+                        onSettingsChange = { editedProviderSettings = it }
+                    )
+                }
+
+                // Per-screen model assignment (Home/Wallpaper, Chat, Voice, Room, Wardrobe, Screen Vision)
+                item {
+                    PerScreenModelSection(
+                        settings = editedProviderSettings,
+                        onSettingsChange = { editedProviderSettings = it }
+                    )
+                }
             }
 
             Box(
@@ -369,7 +539,9 @@ fun AiModelsScreen(
                         Brush.horizontalGradient(listOf(MinaVioletDeep, MinaVioletPrimary, MinaSakuraPink))
                     )
                     .testTag("ai_models_save_button")
-                    .clickable { onSaveAiModel(selectedModelId, economicMode) },
+                    .clickable {
+                        onSaveAiModel(selectedModelId, economicMode, thinkingMode, editedProviderSettings)
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Text(

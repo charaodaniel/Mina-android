@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -33,10 +34,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
@@ -58,6 +61,19 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Weekend
+import com.example.mina.data.DocumentAttachmentHelper
+import com.example.mina.data.MinaDeviceHelper
+import com.example.mina.ui.components.VoiceEditorDialog
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,6 +87,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -102,6 +120,7 @@ import com.example.mina.auth.onGoogleSignInClicked
 import com.example.mina.data.ClonedArtifact
 import com.example.mina.data.ImageStorageHelper
 import com.example.mina.data.MinaCatalog
+import com.example.mina.data.MinaSpeechEngine
 import com.example.mina.data.UserProfile
 import com.example.mina.ui.CloneState
 import com.example.mina.ui.theme.MinaDangerRed
@@ -128,9 +147,32 @@ fun SettingsScreen(
         notificationsEnabled: Boolean,
         animationsEnabled: Boolean
     ) -> Unit,
+    onSaveVoiceSettings: ((
+        voiceEnabled: Boolean,
+        pitch: Float,
+        speed: Float,
+        preset: String,
+        voiceName: String
+    ) -> Unit)? = null,
     onOpenPersonality: () -> Unit,
     onOpenAiModels: () -> Unit,
     onOpenWardrobe: () -> Unit,
+    onOpenAlbum: () -> Unit = {},
+    onOpenManual: () -> Unit = {},
+    onOpenDevStudio: () -> Unit = {},
+    onOpenCharacter: () -> Unit = {},
+    onOpenManu: () -> Unit = {},
+    onOpenMemories: () -> Unit = {},
+    onOpenRoom: () -> Unit = {},
+    onOpenChat: () -> Unit = {},
+    onMinaAutonomousChoose: () -> Unit = {},
+    wakeWordEnabled: Boolean = false,
+    onToggleWakeWord: (Boolean) -> Unit = {},
+    locationSharingEnabled: Boolean = false,
+    lastLocationSummary: String = "",
+    onToggleLocationSharing: (Boolean) -> Unit = {},
+    onRefreshLocation: () -> Unit = {},
+    onUploadDeviceFile: (Uri) -> Unit = {},
     onUploadImage: (Uri) -> Unit,
     onUseImageAsMina: (String) -> Unit,
     onSendImageToChat: (String) -> Unit,
@@ -146,6 +188,8 @@ fun SettingsScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var selectedCategoryTab by remember { mutableStateOf("personalizacao") }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showVoiceDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
@@ -167,6 +211,57 @@ fun SettingsScreen(
         }
     }
 
+    var cameraGranted by remember { mutableStateOf(MinaDeviceHelper.hasCameraPermission(context)) }
+    var locationGranted by remember { mutableStateOf(MinaDeviceHelper.hasLocationPermission(context)) }
+    var micGranted by remember { mutableStateOf(MinaDeviceHelper.hasMicPermission(context)) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    val deviceFilePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        uris.forEach { onUploadDeviceFile(it) }
+    }
+
+    val takePhotoSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { saved ->
+        val uri = pendingCameraUri
+        pendingCameraUri = null
+        if (saved && uri != null) {
+            onUploadImage(uri)
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        cameraGranted = granted
+        if (granted) {
+            runCatching {
+                val (uri, _) = MinaDeviceHelper.createTempCameraCapture(context)
+                pendingCameraUri = uri
+                takePhotoSettingsLauncher.launch(uri)
+            }
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants.values.any { it }
+        locationGranted = granted
+        if (granted) {
+            onToggleLocationSharing(true)
+            onRefreshLocation()
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        micGranted = granted
+    }
+
     val isLight = profile.themeMode == "Claro"
     val bgBrush = if (isLight) {
         Brush.verticalGradient(
@@ -183,174 +278,544 @@ fun SettingsScreen(
         Color.White.copy(alpha = 0.09f)
     }
 
-    LazyColumn(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgBrush),
-        contentPadding = PaddingValues(top = topInset + 6.dp, bottom = 28.dp)
+            .background(bgBrush)
+            .padding(top = topInset + 6.dp)
     ) {
         // Centered Top Header matching Phone 9 ("<   Configurações")
-        item {
-            Box(
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .padding(horizontal = 8.dp)
+        ) {
+            IconButton(
+                onClick = onBack,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .padding(horizontal = 8.dp)
+                    .align(Alignment.CenterStart)
+                    .testTag("settings_back_button")
             ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .testTag("settings_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Voltar",
-                        tint = MaterialTheme.colorScheme.onBackground
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Voltar",
+                    tint = MaterialTheme.colorScheme.onBackground
+                )
+            }
+            Text(
+                text = "Configurações",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+
+        // Separated Category Switcher: Personalização vs Sistema
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                .border(1.dp, MinaVioletPrimary.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            SettingsCategoryTabButton(
+                icon = Icons.Default.AutoAwesome,
+                label = "Personalização",
+                selected = selectedCategoryTab == "personalizacao",
+                testTag = "settings_tab_personalization",
+                modifier = Modifier.weight(1f),
+                onClick = { selectedCategoryTab = "personalizacao" }
+            )
+            SettingsCategoryTabButton(
+                icon = Icons.Default.Tune,
+                label = "Sistema",
+                selected = selectedCategoryTab == "sistema",
+                testTag = "settings_tab_system",
+                modifier = Modifier.weight(1f),
+                onClick = { selectedCategoryTab = "sistema" }
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(top = 4.dp, bottom = bottomInset + 28.dp)
+        ) {
+
+        if (selectedCategoryTab == "personalizacao") {
+            item {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Visual & Figurinos da Mina",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MinaSakuraPink,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.Face,
+                        title = "Personalizar Personagem",
+                        valueText = profile.selectedExpression,
+                        modifier = Modifier.testTag("settings_character_row"),
+                        onClick = onOpenCharacter
+                    )
+                    SettingsDivider(dividerColor)
+
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.Checkroom,
+                        title = "Guarda-Roupa",
+                        valueText = MinaCatalog.outfitFor(profile.selectedOutfitId).name,
+                        modifier = Modifier.testTag("settings_wardrobe_row"),
+                        onClick = onOpenWardrobe
+                    )
+                    SettingsDivider(dividerColor)
+
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.PhotoLibrary,
+                        title = "Álbum de Roupas & Cenários",
+                        valueText = "Troca rápida",
+                        modifier = Modifier.testTag("settings_album_row"),
+                        onClick = onOpenAlbum
+                    )
+                    SettingsDivider(dividerColor)
+
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.AutoAwesome,
+                        title = "Mina, Escolha seu Figurino & Cenário",
+                        valueText = "Automático",
+                        modifier = Modifier.testTag("settings_mina_choose_outfit_row"),
+                        onClick = onMinaAutonomousChoose
                     )
                 }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = "Configurações",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.Center)
+                    text = "Companheiras, Voz & Memórias",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MinaSakuraPink,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
                 )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.Psychology,
+                        title = "Personalidade",
+                        valueText = profile.conversationStyle,
+                        modifier = Modifier.testTag("settings_personality_row"),
+                        onClick = onOpenPersonality
+                    )
+                    SettingsDivider(dividerColor)
+
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.Person,
+                        title = "Fichas & Assistentes (Mina / Manu)",
+                        valueText = when {
+                            profile.dualModeEnabled -> "Turnos"
+                            profile.activeAssistant == "manu" -> "Manu"
+                            else -> "Mina"
+                        },
+                        modifier = Modifier.testTag("settings_manu_row"),
+                        onClick = onOpenManu
+                    )
+                    SettingsDivider(dividerColor)
+
+                    SettingsCleanNavRow(
+                        icon = Icons.AutoMirrored.Filled.VolumeUp,
+                        title = "Voz e Áudio",
+                        valueText = if (profile.voiceEnabled) profile.voicePreset else "Silencioso",
+                        modifier = Modifier.testTag("settings_voice_row"),
+                        onClick = { showVoiceDialog = true }
+                    )
+                    SettingsDivider(dividerColor)
+
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.AutoStories,
+                        title = "Memórias ♡",
+                        valueText = "",
+                        modifier = Modifier.testTag("settings_memories_row"),
+                        onClick = onOpenMemories
+                    )
+                    SettingsDivider(dividerColor)
+
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.Weekend,
+                        title = "Quarto Virtual",
+                        valueText = "",
+                        modifier = Modifier.testTag("settings_room_row"),
+                        onClick = onOpenRoom
+                    )
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Aparência do Aplicativo",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MinaSakuraPink,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.DarkMode,
+                        title = "Tema",
+                        valueText = profile.themeMode,
+                        modifier = Modifier.testTag("settings_theme_row"),
+                        onClick = { showThemeDialog = true }
+                    )
+                    SettingsDivider(dividerColor)
+
+                    SettingsCleanSwitchRow(
+                        icon = Icons.Default.AutoAwesome,
+                        title = "Animações",
+                        checked = profile.animationsEnabled,
+                        switchTag = "settings_animations_switch",
+                        onCheckedChange = {
+                            onSaveSettings(
+                                profile.themeMode,
+                                profile.voiceEnabled,
+                                profile.language,
+                                profile.notificationsEnabled,
+                                it
+                            )
+                        }
+                    )
+                }
+            }
+        } else {
+            item {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "IA, Conversas & Ativação por Voz",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MinaSakuraPink,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.Memory,
+                        title = "Modelos de IA",
+                        valueText = profile.selectedModel,
+                        modifier = Modifier.testTag("settings_ai_models_row"),
+                        onClick = onOpenAiModels
+                    )
+                    SettingsDivider(dividerColor)
+
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.Speed,
+                        title = "Desempenho",
+                        valueText = profile.thinkingMode,
+                        modifier = Modifier.testTag("settings_performance_row"),
+                        onClick = onOpenAiModels
+                    )
+                    SettingsDivider(dividerColor)
+
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.History,
+                        title = "Histórico de Conversas",
+                        valueText = "",
+                        modifier = Modifier.testTag("settings_history_row"),
+                        onClick = onOpenChat
+                    )
+                    SettingsDivider(dividerColor)
+
+                    SettingsCleanSwitchRow(
+                        icon = Icons.Default.RecordVoiceOver,
+                        title = "Palavra de ativação \"Ei Mina\"",
+                        checked = wakeWordEnabled,
+                        switchTag = "settings_wake_word_switch",
+                        onCheckedChange = onToggleWakeWord
+                    )
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Sistema, Idioma & Segurança",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MinaSakuraPink,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.Language,
+                        title = "Idioma",
+                        valueText = profile.language,
+                        modifier = Modifier.testTag("settings_language_row"),
+                        onClick = { showLanguageDialog = true }
+                    )
+                    SettingsDivider(dividerColor)
+
+                    SettingsCleanSwitchRow(
+                        icon = Icons.Default.Notifications,
+                        title = "Notificações",
+                        checked = profile.notificationsEnabled,
+                        switchTag = "settings_notifications_switch",
+                        onCheckedChange = {
+                            onSaveSettings(
+                                profile.themeMode,
+                                profile.voiceEnabled,
+                                profile.language,
+                                it,
+                                profile.animationsEnabled
+                            )
+                        }
+                    )
+                    SettingsDivider(dividerColor)
+
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.Lock,
+                        title = "Privacidade",
+                        valueText = "",
+                        modifier = Modifier.testTag("settings_privacy_row"),
+                        onClick = { showPrivacyDialog = true }
+                    )
+                    SettingsDivider(dividerColor)
+
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.CloudSync,
+                        title = "Backup e Sincronização",
+                        valueText = if (isSignedIn) "Conectado" else "",
+                        modifier = Modifier.testTag("settings_backup_nav_row"),
+                        onClick = { showBackupDialog = true }
+                    )
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Programação, Servidor Local & Ajuda",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MinaSakuraPink,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsCleanNavRow(
+                        icon = Icons.Default.Terminal,
+                        title = "Estúdio Dev & Termux",
+                        valueText = "Servidor & projetos",
+                        modifier = Modifier.testTag("settings_dev_studio_row"),
+                        onClick = onOpenDevStudio
+                    )
+                    SettingsDivider(dividerColor)
+
+                    SettingsCleanNavRow(
+                        icon = Icons.AutoMirrored.Filled.HelpOutline,
+                        title = "Manual & Comandos",
+                        valueText = "Guia de uso",
+                        modifier = Modifier.testTag("settings_manual_row"),
+                        onClick = onOpenManual
+                    )
+                }
             }
         }
 
-        // Exact 8 full-width clean rows from Phone 9 in the reference mockup
+        // Permissões e Recursos do Dispositivo (Sistema tab)
+        if (selectedCategoryTab == "sistema") {
         item {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                SettingsCleanNavRow(
-                    icon = Icons.Default.DarkMode,
-                    title = "Tema",
-                    valueText = profile.themeMode,
-                    modifier = Modifier.testTag("settings_theme_row"),
-                    onClick = { showThemeDialog = true }
-                )
-                SettingsDivider(dividerColor)
+            Spacer(modifier = Modifier.height(16.dp))
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .border(
+                        1.dp,
+                        MinaVioletPrimary.copy(alpha = 0.4f),
+                        RoundedCornerShape(20.dp)
+                    )
+                    .testTag("settings_device_permissions_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Permissões e Recursos do Aparelho",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Controle câmera, localização, microfone e arquivos do dispositivo usados pela Mina.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
-                SettingsCleanNavRow(
-                    icon = Icons.AutoMirrored.Filled.VolumeUp,
-                    title = "Voz e Áudio",
-                    valueText = if (profile.voiceEnabled) "" else "Silencioso",
-                    modifier = Modifier.testTag("settings_voice_row"),
-                    onClick = { showVoiceDialog = true }
-                )
-                SettingsDivider(dividerColor)
-
-                SettingsCleanNavRow(
-                    icon = Icons.Default.Language,
-                    title = "Idioma",
-                    valueText = profile.language,
-                    modifier = Modifier.testTag("settings_language_row"),
-                    onClick = { showLanguageDialog = true }
-                )
-                SettingsDivider(dividerColor)
-
-                SettingsCleanSwitchRow(
-                    icon = Icons.Default.Notifications,
-                    title = "Notificações",
-                    checked = profile.notificationsEnabled,
-                    switchTag = "settings_notifications_switch",
-                    onCheckedChange = {
-                        onSaveSettings(
-                            profile.themeMode,
-                            profile.voiceEnabled,
-                            profile.language,
-                            it,
-                            profile.animationsEnabled
-                        )
+                    // Câmera
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.CameraAlt, contentDescription = null, tint = MinaSakuraPink, modifier = Modifier.size(20.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Câmera", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = if (cameraGranted) "Autorizada • pronta para tirar fotos" else "Toque para permitir acesso à câmera",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (cameraGranted) MinaOnlineGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (cameraGranted) {
+                                    runCatching {
+                                        val (uri, _) = MinaDeviceHelper.createTempCameraCapture(context)
+                                        pendingCameraUri = uri
+                                        takePhotoSettingsLauncher.launch(uri)
+                                    }
+                                } else {
+                                    cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_camera_permission_button")
+                        ) {
+                            Text(if (cameraGranted) "Tirar foto" else "Permitir")
+                        }
                     }
-                )
-                SettingsDivider(dividerColor)
 
-                SettingsCleanSwitchRow(
-                    icon = Icons.Default.AutoAwesome,
-                    title = "Animações",
-                    checked = profile.animationsEnabled,
-                    switchTag = "settings_animations_switch",
-                    onCheckedChange = {
-                        onSaveSettings(
-                            profile.themeMode,
-                            profile.voiceEnabled,
-                            profile.language,
-                            profile.notificationsEnabled,
-                            it
-                        )
+                    SettingsDivider(dividerColor)
+
+                    // Localização
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(imageVector = Icons.Default.LocationOn, contentDescription = null, tint = MinaSakuraPink, modifier = Modifier.size(20.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Localização", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = when {
+                                        !locationGranted -> "Permissão não concedida"
+                                        lastLocationSummary.isNotBlank() -> lastLocationSummary
+                                        else -> "Autorizada • toque em atualizar"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (locationGranted) MinaOnlineGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Switch(
+                                checked = locationSharingEnabled && locationGranted,
+                                onCheckedChange = { enable ->
+                                    if (enable && !locationGranted) {
+                                        locationPermissionLauncher.launch(MinaDeviceHelper.LOCATION_PERMISSIONS)
+                                    } else {
+                                        onToggleLocationSharing(enable)
+                                        if (enable) onRefreshLocation()
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(checkedTrackColor = MinaVioletPrimary),
+                                modifier = Modifier.testTag("settings_location_switch")
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (locationGranted) {
+                                    onRefreshLocation()
+                                } else {
+                                    locationPermissionLauncher.launch(MinaDeviceHelper.LOCATION_PERMISSIONS)
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_location_refresh_button")
+                        ) {
+                            Icon(imageVector = Icons.Default.LocationOn, contentDescription = null, tint = MinaSakuraPink, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(if (locationGranted) "Atualizar localização atual" else "Permitir localização")
+                        }
                     }
-                )
-                SettingsDivider(dividerColor)
 
-                SettingsCleanNavRow(
-                    icon = Icons.Default.Lock,
-                    title = "Privacidade",
-                    valueText = "",
-                    modifier = Modifier.testTag("settings_privacy_row"),
-                    onClick = { showPrivacyDialog = true }
-                )
-                SettingsDivider(dividerColor)
+                    SettingsDivider(dividerColor)
 
-                SettingsCleanNavRow(
-                    icon = Icons.Default.CloudSync,
-                    title = "Backup e Sincronização",
-                    valueText = if (isSignedIn) "Conectado" else "",
-                    modifier = Modifier.testTag("settings_backup_nav_row"),
-                    onClick = { showBackupDialog = true }
-                )
-                SettingsDivider(dividerColor)
+                    // Microfone
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.Mic, contentDescription = null, tint = MinaSakuraPink, modifier = Modifier.size(20.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Microfone", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = if (micGranted) "Autorizado • voz e \"Ei Mina\"" else "Necessário para conversar por voz",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (micGranted) MinaOnlineGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (!micGranted) {
+                            OutlinedButton(
+                                onClick = { micPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO) },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("settings_mic_permission_button")
+                            ) {
+                                Text("Permitir")
+                            }
+                        }
+                    }
 
-                SettingsCleanNavRow(
-                    icon = Icons.Default.Speed,
-                    title = "Desempenho",
-                    valueText = "",
-                    modifier = Modifier.testTag("settings_performance_row"),
-                    onClick = onOpenAiModels
-                )
-                SettingsDivider(dividerColor)
+                    SettingsDivider(dividerColor)
+
+                    Button(
+                        onClick = {
+                            deviceFilePickerLauncher.launch(DocumentAttachmentHelper.ALL_DEVICE_FILE_MIME_TYPES)
+                        },
+                        shape = RoundedCornerShape(24.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MinaVioletDeep,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_upload_device_file_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FolderOpen,
+                            contentDescription = null,
+                            tint = MinaSakuraPink,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Carregar Arquivo do Dispositivo")
+                    }
+                }
             }
         }
+        } // end Permissões if (sistema)
 
-        // Below the fold: Personalization links, Image Gallery, Git Clone Assistant Skill & Google Account
-        item {
-            Spacer(modifier = Modifier.height(18.dp))
-            Text(
-                text = "Mina & Ferramentas",
-                style = MaterialTheme.typography.labelLarge,
-                color = MinaSakuraPink,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-            )
-            Column(modifier = Modifier.fillMaxWidth()) {
-                SettingsCleanNavRow(
-                    icon = Icons.Default.Psychology,
-                    title = "Personalidade",
-                    valueText = profile.conversationStyle,
-                    modifier = Modifier.testTag("settings_personality_row"),
-                    onClick = onOpenPersonality
-                )
-                SettingsDivider(dividerColor)
-                SettingsCleanNavRow(
-                    icon = Icons.Default.Memory,
-                    title = "Modelos de IA",
-                    valueText = profile.selectedModel,
-                    modifier = Modifier.testTag("settings_ai_models_row"),
-                    onClick = onOpenAiModels
-                )
-                SettingsDivider(dividerColor)
-                SettingsCleanNavRow(
-                    icon = Icons.Default.Checkroom,
-                    title = "Guarda-Roupa",
-                    valueText = MinaCatalog.outfitFor(profile.selectedOutfitId).name,
-                    modifier = Modifier.testTag("settings_wardrobe_row"),
-                    onClick = onOpenWardrobe
-                )
-            }
-        }
-
-        // Imagens & Galeria section
+        // Imagens & Galeria section (Personalização tab)
+        if (selectedCategoryTab == "personalizacao") {
         item {
             Spacer(modifier = Modifier.height(16.dp))
             Card(
@@ -443,8 +908,10 @@ fun SettingsScreen(
                 }
             }
         }
+        } // end Galeria if (personalizacao)
 
-        // Habilidade: Git Clone (GitHub)
+        // Habilidade: Git Clone & Conta Google (Sistema tab)
+        if (selectedCategoryTab == "sistema") {
         item {
             Spacer(modifier = Modifier.height(14.dp))
             Card(
@@ -767,40 +1234,27 @@ fun SettingsScreen(
                 }
             }
         }
-    }
+        } // end Sistema cards if
+        } // end LazyColumn
+    } // end Column
 
     if (showVoiceDialog) {
-        AlertDialog(
-            onDismissRequest = { showVoiceDialog = false },
-            title = { Text("Voz e Áudio") },
-            text = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Respostas por voz na chamada",
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    Switch(
-                        checked = profile.voiceEnabled,
-                        onCheckedChange = {
-                            onSaveSettings(
-                                profile.themeMode,
-                                it,
-                                profile.language,
-                                profile.notificationsEnabled,
-                                profile.animationsEnabled
-                            )
-                        },
-                        colors = SwitchDefaults.colors(checkedTrackColor = MinaVioletPrimary),
-                        modifier = Modifier.testTag("settings_voice_switch")
+        VoiceEditorDialog(
+            profile = profile,
+            onDismiss = { showVoiceDialog = false },
+            onSave = { enabled, pitch, speed, preset, voiceName ->
+                if (onSaveVoiceSettings != null) {
+                    onSaveVoiceSettings(enabled, pitch, speed, preset, voiceName)
+                } else {
+                    onSaveSettings(
+                        profile.themeMode,
+                        enabled,
+                        profile.language,
+                        profile.notificationsEnabled,
+                        profile.animationsEnabled
                     )
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showVoiceDialog = false }) { Text("Fechar") }
+                showVoiceDialog = false
             }
         )
     }
@@ -992,6 +1446,47 @@ fun SettingsScreen(
                 TextButton(onClick = { showLanguageDialog = false }) { Text("Fechar") }
             }
         )
+    }
+}
+
+@Composable
+private fun SettingsCategoryTabButton(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) MinaVioletPrimary else Color.Transparent,
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .testTag(testTag)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) MinaSakuraPink else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
     }
 }
 
